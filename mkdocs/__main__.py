@@ -165,6 +165,7 @@ def verbose_option(f):
         state = ctx.ensure_object(State)
         if value:
             state.logger.setLevel(logging.DEBUG)
+            state.stream.setLevel(logging.DEBUG)
 
     return click.option(
         '-v',
@@ -180,7 +181,9 @@ def quiet_option(f):
     def callback(ctx, param, value):
         state = ctx.ensure_object(State)
         if value:
-            state.logger.setLevel(logging.ERROR)
+            # Strict builds count warning records even when the console is quiet.
+            state.logger.setLevel(logging.WARNING)
+            state.stream.setLevel(logging.ERROR)
 
     return click.option(
         '-q',

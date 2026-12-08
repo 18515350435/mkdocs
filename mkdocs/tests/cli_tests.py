@@ -2,7 +2,9 @@
 
 import io
 import logging
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from click.testing import CliRunner
@@ -368,12 +370,42 @@ class CLITests(unittest.TestCase):
     @mock.patch('mkdocs.config.load_config', autospec=True)
     @mock.patch('mkdocs.commands.build.build', autospec=True)
     def test_build_quiet(self, mock_build, mock_load_config):
+        def write_logs(*args, **kwargs):
+            logger = logging.getLogger('mkdocs.tests.quiet')
+            logger.info('build progress')
+            logger.warning('build warning')
+            logger.error('build error')
+
+        mock_build.side_effect = write_logs
         result = self.runner.invoke(cli.cli, ['build', '--quiet'], catch_exceptions=False)
 
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(mock_build.call_count, 1)
-        for log_name in 'mkdocs', 'mkdocs.structure.pages', 'mkdocs.plugins.foo':
-            self.assertEqual(logging.getLogger(log_name).getEffectiveLevel(), logging.ERROR)
+        self.assertNotIn('build progress', result.output)
+        self.assertNotIn('build warning', result.output)
+        self.assertIn('build error', result.output)
+
+    def test_build_quiet_honors_strict(self):
+        for strict in ('flag', 'config'):
+            with self.subTest(strict=strict), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                settings = 'site_name: Example\n'
+                args = ['build', '--quiet', '--config-file', str(root / 'mkdocs.yml')]
+                if strict == 'flag':
+                    args.append('--strict')
+                else:
+                    settings += 'strict: true\n'
+                (root / 'mkdocs.yml').write_text(settings, encoding='utf-8')
+                (root / 'docs').mkdir()
+                (root / 'docs/index.md').write_text(
+                    '# Home\n\n[missing](missing.md)\n', encoding='utf-8'
+                )
+
+                result = self.runner.invoke(cli.cli, args, catch_exceptions=False)
+
+                self.assertNotEqual(result.exit_code, 0, result.output)
+                self.assertIn('in strict mode', result.output)
+                self.assertNotIn('missing.md', result.output)
 
     @mock.patch('mkdocs.commands.new.new', autospec=True)
     def test_new(self, mock_new):
